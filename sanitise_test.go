@@ -1,15 +1,18 @@
-package svgsanitize
+// Derived from pbcsvgsanitize (Apache-2.0) and changed for checkavec; see NOTICE.
+
+package checkavec
 
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"io"
 	"strings"
 	"testing"
 )
 
 // NOTE ON TEST FIXTURES: these are benign, inline test strings, not real
-// malware. They contain the *patterns* a sanitizer must strip (a <script> tag,
+// malware. They contain the *patterns* a sanitiser must strip (a <script> tag,
 // an onload= attribute, an external href) purely to assert removal. There are no
 // standalone .svg files in this repo, no working exploits, and no real hosts —
 // only RFC-reserved placeholders like "evil.example". A <script> in a Go test
@@ -17,7 +20,7 @@ import (
 
 const svgOpen = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">`
 
-func TestSanitize_Transform(t *testing.T) {
+func TestSanitise_Transform(t *testing.T) {
 	tests := []struct {
 		name            string
 		in              string
@@ -158,7 +161,7 @@ func TestSanitize_Transform(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out, res, err := Sanitize([]byte(tc.in))
+			out, res, err := Sanitise([]byte(tc.in))
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -191,7 +194,7 @@ func TestSanitize_Transform(t *testing.T) {
 	}
 }
 
-func TestSanitize_Errors(t *testing.T) {
+func TestSanitise_Errors(t *testing.T) {
 	tests := []struct {
 		name string
 		in   string
@@ -222,7 +225,7 @@ func TestSanitize_Errors(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out, _, err := Sanitize([]byte(tc.in), tc.opts...)
+			out, _, err := Sanitise([]byte(tc.in), tc.opts...)
 			if err == nil {
 				t.Fatalf("expected an error, got none\n--- output ---\n%s", out)
 			}
@@ -233,8 +236,8 @@ func TestSanitize_Errors(t *testing.T) {
 	}
 }
 
-func TestSanitize_ResultRemovedReport(t *testing.T) {
-	out, res, err := Sanitize([]byte(svgOpen + `<rect width="1" height="1"/></svg>`))
+func TestSanitise_ResultRemovedReport(t *testing.T) {
+	out, res, err := Sanitise([]byte(svgOpen + `<rect width="1" height="1"/></svg>`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,12 +258,12 @@ func contains(ss []string, want string) bool {
 	return false
 }
 
-// reparse confirms the sanitized output is well-formed XML.
+// reparse confirms the sanitised output is well-formed XML.
 func reparse(b []byte) error {
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	for {
 		_, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {

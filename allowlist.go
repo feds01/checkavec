@@ -1,7 +1,9 @@
-package svgsanitize
+// Derived from pbcsvgsanitize (Apache-2.0) and changed for checkavec; see NOTICE.
+
+package checkavec
 
 // This file defines the allowlist: the small set of presentational SVG elements
-// and attributes that survive sanitization. It is deliberately conservative —
+// and attributes that survive sanitisation. It is deliberately conservative —
 // deny by default. Anything not listed here is dropped. Extending it is a
 // security decision: add only inert, presentational names whose values cannot
 // reference an external resource or execute script.

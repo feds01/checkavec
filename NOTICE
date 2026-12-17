@@ -1,0 +1,7 @@
+checkavec
+Copyright 2026 Alexander Fedotov
+
+This product is a fork of pbcsvgsanitize
+(https://github.com/privatebychoice/pbcsvgsanitize), licensed under the
+Apache License, Version 2.0. Files derived from it say so in their header,
+and their changes are in this repository's history.

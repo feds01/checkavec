@@ -1,129 +1,66 @@
-# pbcsvgsanitize
+# checkavec
 
-A small, **security-first SVG sanitizer** for Go. It reduces an untrusted SVG to
-a safe, **presentational-only** subset so it cannot execute script or contact a
-third party — built for privacy-first, self-hosted sites.
+> Make untrusted SVG safe to serve, keeping only what draws.
 
-It is **deny by default**: the input is parsed and only an explicit allowlist of
-presentational elements and attributes is re-serialized. Everything else is
-dropped.
+checkavec reads an SVG and writes it back with everything that can run script
+or reach another site removed. It is deny by default: only an allowlist of
+presentational elements and attributes survives, and every reference must
+point at an `#id` in the same graphic.
 
-## Why it exists
+It is a fork of [pbcsvgsanitize](https://github.com/privatebychoice/pbcsvgsanitize).
+See [NOTICE](NOTICE).
 
-Go has no maintained, SVG-specific sanitizer, and general HTML sanitizers are the
-wrong tool for standalone SVG — they parse with an HTML tokenizer that lowercases
-camelCase attributes (`viewBox` → `viewbox`) and applies HTML foreign-content
-rules. `pbcsvgsanitize` instead uses the standard library's **case-preserving**
-XML decoder, so valid SVG survives while dangerous constructs are removed.
+## Installation
 
-## Install
-
-```bash
-go get go.privatebychoice.com/pbcsvgsanitize
+```sh
+go get github.com/feds01/checkavec
 ```
+
+Go 1.27 or later.
 
 ## Use
 
 ```go
-import svgsanitize "go.privatebychoice.com/pbcsvgsanitize"
-
-clean, res, err := svgsanitize.Sanitize(raw)
+clean, result, err := checkavec.Sanitise(raw)
 if err != nil {
-    // Fail-closed: reject the asset. (Not an SVG, malformed, custom entities,
-    // too large, too deep, or no <svg> root.)
-    return err
+	// Reject the file: it is not an SVG, is malformed, or is too large or deep.
+	return err
 }
-_ = clean            // safe SVG bytes, ready to store/serve
-if res.Removed() {
-    // Optionally warn the author what was stripped.
-    log.Printf("svg sanitized: removed elements=%v attributes=%v",
-        res.RemovedElements, res.RemovedAttributes)
+
+if result.Removed() {
+	log.Printf("removed elements=%v attributes=%v", result.RemovedElements, result.RemovedAttributes)
 }
 ```
 
-Options:
-
-```go
-svgsanitize.Sanitize(raw,
-    svgsanitize.WithMaxBytes(1<<20), // cap input size (default 5 MiB)
-    svgsanitize.WithMaxDepth(256),   // cap nesting  (default 512)
-)
-```
+`WithMaxBytes` and `WithMaxDepth` cap the input (5 MiB and 512 levels by default).
 
 ## What it removes
 
-- `<script>` and all `on*` event handlers
-- `<foreignObject>` and `<switch>` (embed arbitrary HTML)
-- `<style>` elements and inline `style` attributes (CSS `url()` / `@import`)
-- SMIL animation (`<animate>`, `<set>`, `animateTransform`, …)
-- `<image>`, `<feImage>`, `<a>` (load/reference/navigate off-origin)
-- `<metadata>` (privacy)
-- DOCTYPE, processing instructions (e.g. `<?xml-stylesheet?>`), comments
-- Elements/attributes in unknown namespaces (namespace injection)
-- **Every external reference** — `href`/`xlink:href`, and `url(...)` funciris are
-  permitted **only** as local `#id` fragment references. No off-origin loads.
+- `<script>` and every `on*` event handler
+- `<foreignObject>` and `<switch>`, which embed HTML
+- `<style>` and the `style` attribute
+- SMIL animation (`<animate>`, `<set>`, `<animateTransform>`, `<animateMotion>`)
+- `<image>`, `<feImage>` and `<a>`
+- `<metadata>`, comments, DOCTYPE and processing instructions
+- elements and attributes in unknown namespaces
+- every `href`, `xlink:href` and `url(...)` that is not a local `#id`
 
-The XML decoder does not resolve external entities or fetch external DTDs, so the
-XXE / entity-expansion surface is closed; an SVG relying on custom entities fails
-to parse (fail-closed) rather than being expanded.
+The XML decoder resolves no external entities and fetches no DTDs. A document
+that uses a custom entity is rejected.
 
-## What it keeps
+## Sanitise and isolate
 
-A conservative subset for icons, logos, and illustrations: containers (`g`,
-`defs`, `symbol`, `use`, `title`, `desc`), shapes and paths, text, gradients and
-patterns, clipping/masking/markers, and non-external filter primitives — with
-their presentational and geometric attributes (values validated: no external
-`url()`, no `javascript:`). See [`allowlist.go`](allowlist.go); it is deliberately
-tight and easy to extend.
+Sanitising is one layer. Serve untrusted SVG files as `image/svg+xml`, from
+another origin where you can, under a restrictive Content-Security-Policy.
 
-## Defense in depth (important)
+## The command
 
-Sanitization is **one** layer. Not every SVG vector can be filtered, so serve
-untrusted SVGs in an **isolated context**: embed via `<img src>` (never inline
-into the page DOM) under a restrictive Content-Security-Policy, and serve with
-`Content-Type: image/svg+xml`. This is the OWASP "sanitize **and** isolate"
-guidance.
-
-## CLI
-
-A small reference command lives in [`cmd/svgsanitize`](cmd/svgsanitize):
-
-```bash
-go run ./cmd/svgsanitize icon.svg              # sanitize a file to stdout
-cat icon.svg | go run ./cmd/svgsanitize        # sanitize stdin
-go run ./cmd/svgsanitize -report icon.svg      # also print what was removed
+```sh
+go run github.com/feds01/checkavec/cmd/checkavec icon.svg        # sanitise a file to stdout
+cat icon.svg | go run github.com/feds01/checkavec/cmd/checkavec  # or stdin
+go run github.com/feds01/checkavec/cmd/checkavec -report icon.svg # and print what was removed
 ```
 
-## Development
+## Licence
 
-Common tasks live in the `Makefile` (requires Go 1.27+):
-
-```bash
-make check   # fmt-check + vet + test + govulncheck — run before pushing
-make help    # list every target (race, cover, tidy, ...)
-```
-
-`make check` is the local quality gate. `govulncheck` runs via `go run` and is
-never added to `go.mod`. GitHub Actions CI is planned separately.
-
-## Testing
-
-```bash
-go test ./...
-go test -run '^$' -fuzz=FuzzSanitize -fuzztime=30s   # fuzz the safety invariants
-```
-
-Tests use benign, **inline** fixtures (no standalone `.svg` files, no real hosts,
-no working exploits) that assert dangerous constructs are stripped. The fuzz
-target asserts the output is always well-formed XML and never contains
-`<script>`, `javascript:`, `<foreignObject>`, or an injected HTML namespace.
-
-## Design principles
-
-- **Deny by default** — an allowlist of inert, presentational names; anything
-  unrecognized is dropped.
-- **No phone-home** — zero external references survive; no network access at
-  runtime.
-- **Fail-closed** — anything that can't be parsed safely is rejected, not
-  guessed at.
-- **Case-preserving** — stdlib XML, so `viewBox` and friends survive.
+Apache-2.0, as the code it is forked from.

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+
+# Test data, which GitHub collapses in the diffs of pull requests: fuzz inputs
+# and the shared test cases.
+**/testdata/** linguist-generated

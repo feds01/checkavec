@@ -1,13 +1,15 @@
-// Command svgsanitize sanitizes an SVG read from a file or stdin and writes the
+// Derived from pbcsvgsanitize (Apache-2.0) and changed for checkavec; see NOTICE.
+
+// Command checkavec sanitises an SVG read from a file or stdin and writes the
 // cleaned SVG to stdout. It is a small, known-good example of using the
-// go.privatebychoice.com/pbcsvgsanitize library.
+// github.com/feds01/checkavec library.
 //
 // Usage:
 //
-//	svgsanitize icon.svg                 # sanitize a file to stdout
-//	cat icon.svg | svgsanitize           # sanitize stdin
-//	svgsanitize -report icon.svg         # also print what was removed to stderr
-//	svgsanitize -max-bytes 1048576 in.svg
+//	checkavec icon.svg                 # sanitise a file to stdout
+//	cat icon.svg | checkavec           # sanitise stdin
+//	checkavec -report icon.svg         # also print what was removed to stderr
+//	checkavec -max-bytes 1048576 in.svg
 package main
 
 import (
@@ -16,7 +18,7 @@ import (
 	"io"
 	"os"
 
-	svgsanitize "go.privatebychoice.com/pbcsvgsanitize"
+	"github.com/feds01/checkavec"
 )
 
 func main() {
@@ -28,22 +30,22 @@ func main() {
 
 	src, err := readInput(flag.Arg(0))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "svgsanitize:", err)
+		fmt.Fprintln(os.Stderr, "checkavec:", err)
 		os.Exit(1)
 	}
 
-	var opts []svgsanitize.Option
+	var opts []checkavec.Option
 	if *maxBytes > 0 {
-		opts = append(opts, svgsanitize.WithMaxBytes(*maxBytes))
+		opts = append(opts, checkavec.WithMaxBytes(*maxBytes))
 	}
 	if *maxDepth > 0 {
-		opts = append(opts, svgsanitize.WithMaxDepth(*maxDepth))
+		opts = append(opts, checkavec.WithMaxDepth(*maxDepth))
 	}
 
-	out, res, err := svgsanitize.Sanitize(src, opts...)
+	out, res, err := checkavec.Sanitise(src, opts...)
 	if err != nil {
 		// Fail-closed: rejected input produces no output and a non-zero exit.
-		fmt.Fprintln(os.Stderr, "svgsanitize: rejected:", err)
+		fmt.Fprintln(os.Stderr, "checkavec: rejected:", err)
 		os.Exit(1)
 	}
 
@@ -61,7 +63,7 @@ func main() {
 	}
 
 	if _, err := os.Stdout.Write(out); err != nil {
-		fmt.Fprintln(os.Stderr, "svgsanitize:", err)
+		fmt.Fprintln(os.Stderr, "checkavec:", err)
 		os.Exit(1)
 	}
 }
@@ -74,10 +76,10 @@ func readInput(path string) ([]byte, error) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: svgsanitize [flags] [file]")
-	fmt.Fprintln(os.Stderr, "       cat file.svg | svgsanitize [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: checkavec [flags] [file]")
+	fmt.Fprintln(os.Stderr, "       cat file.svg | checkavec [flags]")
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Sanitizes an SVG to a safe, presentational-only subset and writes it to stdout.")
+	fmt.Fprintln(os.Stderr, "Sanitises an SVG to a safe, presentational-only subset and writes it to stdout.")
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Flags:")
 	flag.PrintDefaults()

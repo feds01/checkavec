@@ -1,23 +1,25 @@
-// Package svgsanitize is a small, security-first SVG sanitizer.
+// Derived from pbcsvgsanitize (Apache-2.0) and changed for checkavec; see NOTICE.
+
+// Package checkavec is a small, security-first SVG sanitiser.
 //
 // It parses an SVG with the standard library's *case-preserving* XML decoder
-// (so camelCase attributes like viewBox survive) and re-serializes only an
+// (so camelCase attributes like viewBox survive) and re-serialises only an
 // explicit allowlist of presentational elements and attributes — deny by
 // default. Everything not on the allowlist is dropped: <script>, all on*
 // event handlers, <foreignObject>, <style>, SMIL animation, <image>/<a>,
 // DOCTYPE / processing instructions / comments, unknown namespaces, embedded
 // metadata, and — critically — *every* external reference (only local "#id"
-// fragment references are permitted). A sanitized SVG therefore cannot execute
+// fragment references are permitted). A sanitised SVG therefore cannot execute
 // script or contact a third party.
 //
 // The parser does not resolve external entities or fetch external DTDs, so the
 // XXE / external-entity surface is closed; an SVG that relies on custom entities
 // fails to parse (fail-closed) rather than being silently expanded.
 //
-// This is one layer of defense. Callers should still serve untrusted SVGs in an
+// This is one layer of defence. Callers should still serve untrusted SVGs in an
 // isolated context (e.g. via <img src> under a restrictive CSP, never inlined
 // into the page DOM), per OWASP guidance — not every SVG vector can be filtered.
-package svgsanitize
+package checkavec
 
 import (
 	"bytes"
@@ -48,7 +50,7 @@ type config struct {
 	maxDepth int
 }
 
-// Option configures a Sanitizer.
+// Option configures a Sanitiser.
 type Option func(*config)
 
 // WithMaxBytes caps the accepted input size in bytes. A non-positive value is
@@ -70,22 +72,22 @@ func WithMaxDepth(n int) Option {
 	}
 }
 
-// Sanitizer sanitizes SVG documents against a fixed allowlist. It holds no
+// Sanitiser sanitises SVG documents against a fixed allowlist. It holds no
 // mutable state and is safe for concurrent use.
-type Sanitizer struct {
+type Sanitiser struct {
 	cfg config
 }
 
-// New builds a Sanitizer with the given options.
-func New(opts ...Option) *Sanitizer {
+// New builds a Sanitiser with the given options.
+func New(opts ...Option) *Sanitiser {
 	c := config{maxBytes: defaultMaxBytes, maxDepth: defaultMaxDepth}
 	for _, o := range opts {
 		o(&c)
 	}
-	return &Sanitizer{cfg: c}
+	return &Sanitiser{cfg: c}
 }
 
-// Result reports what the sanitizer removed, so a caller can warn the author.
+// Result reports what the sanitiser removed, so a caller can warn the author.
 // Both slices are sorted and de-duplicated. An empty Result means nothing was
 // stripped (the input was already within the allowlist).
 type Result struct {
@@ -102,24 +104,24 @@ func (r *Result) Removed() bool {
 	return len(r.RemovedElements) > 0 || len(r.RemovedAttributes) > 0
 }
 
-// Sanitize is a convenience wrapper around New(opts...).Sanitize.
-func Sanitize(src []byte, opts ...Option) ([]byte, *Result, error) {
-	return New(opts...).Sanitize(src)
+// Sanitise is a convenience wrapper around New(opts...).Sanitise.
+func Sanitise(src []byte, opts ...Option) ([]byte, *Result, error) {
+	return New(opts...).Sanitise(src)
 }
 
-// Sanitize parses src and returns a cleaned SVG plus a Result describing what
+// Sanitise parses src and returns a cleaned SVG plus a Result describing what
 // was removed. It returns an error (and no output) only when the input cannot
 // be handled safely at all: empty, too large, not well-formed XML, not rooted
 // at <svg>, exceeds the depth limit, or relies on custom/undefined entities.
 // Dropping disallowed elements/attributes is normal and is reported in Result,
 // not treated as an error — callers decide whether any removal warrants a
 // warning. The design is fail-closed: on error, reject the asset.
-func (s *Sanitizer) Sanitize(src []byte) ([]byte, *Result, error) {
+func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 	if len(src) == 0 {
-		return nil, nil, errors.New("svgsanitize: empty input")
+		return nil, nil, errors.New("checkavec: empty input")
 	}
 	if len(src) > s.cfg.maxBytes {
-		return nil, nil, fmt.Errorf("svgsanitize: input of %d bytes exceeds limit of %d", len(src), s.cfg.maxBytes)
+		return nil, nil, fmt.Errorf("checkavec: input of %d bytes exceeds limit of %d", len(src), s.cfg.maxBytes)
 	}
 
 	dec := xml.NewDecoder(bytes.NewReader(src))
@@ -142,11 +144,11 @@ func (s *Sanitizer) Sanitize(src []byte) ([]byte, *Result, error) {
 
 	for {
 		tok, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("svgsanitize: parse: %w", err)
+			return nil, nil, fmt.Errorf("checkavec: parse: %w", err)
 		}
 
 		switch t := tok.(type) {
@@ -159,8 +161,8 @@ func (s *Sanitizer) Sanitize(src []byte) ([]byte, *Result, error) {
 			ns := t.Name.Space
 
 			if !sawRoot {
-				if !(local == "svg" && isSVGNS(ns)) {
-					return nil, nil, errors.New("svgsanitize: root element is not <svg>")
+				if local != "svg" || !isSVGNS(ns) {
+					return nil, nil, errors.New("checkavec: root element is not <svg>")
 				}
 				sawRoot = true
 				depth = 1
@@ -172,7 +174,7 @@ func (s *Sanitizer) Sanitize(src []byte) ([]byte, *Result, error) {
 			}
 
 			if depth+1 > s.cfg.maxDepth {
-				return nil, nil, fmt.Errorf("svgsanitize: nesting exceeds limit of %d", s.cfg.maxDepth)
+				return nil, nil, fmt.Errorf("checkavec: nesting exceeds limit of %d", s.cfg.maxDepth)
 			}
 			if !elementAllowed(local, ns) {
 				removedEl[nameLabel(t.Name)] = true
@@ -215,7 +217,7 @@ func (s *Sanitizer) Sanitize(src []byte) ([]byte, *Result, error) {
 	}
 
 	if !sawRoot {
-		return nil, nil, errors.New("svgsanitize: no <svg> root element found")
+		return nil, nil, errors.New("checkavec: no <svg> root element found")
 	}
 
 	return out.Bytes(), &Result{
@@ -302,7 +304,7 @@ func filterPlainAttr(local, value string) (name, out string, ok bool) {
 
 // safeLocalRef accepts only a local fragment reference ("#id"); everything else
 // (http(s):, //, data:, javascript:, relative paths, ...) is rejected so a
-// sanitized SVG never dereferences an external resource.
+// sanitised SVG never dereferences an external resource.
 func safeLocalRef(v string) (string, bool) {
 	h := strings.TrimSpace(v)
 	if h == "" || !strings.HasPrefix(h, "#") {
