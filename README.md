@@ -34,7 +34,24 @@ if result.Removed() {
 
 `WithMaxBytes` and `WithMaxDepth` cap the input (5 MiB and 512 levels by default).
 
-## What it removes
+## Policies
+
+A policy is the allowlist: the elements that survive and the attributes they may
+keep. `Strict`, the default, reads [allowlist.json](allowlist.json). Pass another
+with `WithPolicy`. `ParsePolicy` reads the same JSON form, and `json.Marshal`
+writes it, so a sanitiser in another language, such as a DOMPurify config, can
+apply the same lists.
+
+```go
+policy, err := checkavec.ParsePolicy([]byte(`{"elements": ["svg", "path"], "attributes": ["d", "fill"]}`))
+clean, result, err := checkavec.Sanitise(raw, checkavec.WithPolicy(policy))
+```
+
+Some rules hold under every policy, and `ParsePolicy` refuses a policy that
+lists their names: event handlers and `style` are always dropped, references
+survive only as a local `#id`, and `script` and `foreignObject` are never kept.
+
+## What Strict removes
 
 - `<script>` and every `on*` event handler
 - `<foreignObject>` and `<switch>`, which embed HTML

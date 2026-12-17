@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strings"
 )
 
 // XML namespaces we understand. Anything else is treated as foreign and dropped.
@@ -48,6 +47,7 @@ const (
 type config struct {
 	maxBytes int
 	maxDepth int
+	policy   *Policy
 }
 
 // Option configures a Sanitiser.
@@ -72,7 +72,16 @@ func WithMaxDepth(n int) Option {
 	}
 }
 
-// Sanitiser sanitises SVG documents against a fixed allowlist. It holds no
+// WithPolicy sanitises against policy instead of Strict. A nil policy is ignored.
+func WithPolicy(policy *Policy) Option {
+	return func(c *config) {
+		if policy != nil {
+			c.policy = policy
+		}
+	}
+}
+
+// Sanitiser sanitises SVG documents against a policy. It holds no
 // mutable state and is safe for concurrent use.
 type Sanitiser struct {
 	cfg config
@@ -80,7 +89,7 @@ type Sanitiser struct {
 
 // New builds a Sanitiser with the given options.
 func New(opts ...Option) *Sanitiser {
-	c := config{maxBytes: defaultMaxBytes, maxDepth: defaultMaxDepth}
+	c := config{maxBytes: defaultMaxBytes, maxDepth: defaultMaxDepth, policy: Strict()}
 	for _, o := range opts {
 		o(&c)
 	}
@@ -168,7 +177,7 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				depth = 1
 				out.WriteString("<svg")
 				out.WriteString(` xmlns="` + nsSVG + `" xmlns:xlink="` + nsXLink + `"`)
-				writeAttrs(&out, t.Attr, removedAttr)
+				s.writeAttrs(&out, t.Attr, removedAttr)
 				out.WriteByte('>')
 				continue
 			}
@@ -182,14 +191,14 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 			if depth+1 > s.cfg.maxDepth {
 				return nil, nil, fmt.Errorf("checkavec: nesting exceeds limit of %d", s.cfg.maxDepth)
 			}
-			if !elementAllowed(local, ns) {
+			if !s.cfg.policy.keepsElement(ns, local) {
 				removedEl[nameLabel(t.Name)] = true
 				skipDepth = 1
 				continue
 			}
 			out.WriteByte('<')
 			out.WriteString(local)
-			writeAttrs(&out, t.Attr, removedAttr)
+			s.writeAttrs(&out, t.Attr, removedAttr)
 			out.WriteByte('>')
 			depth++
 
@@ -234,13 +243,15 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 
 // writeAttrs writes the allowlisted, value-validated attributes of an element,
 // recording any it drops in removed.
-func writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed map[string]bool) {
+func (s *Sanitiser) writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed map[string]bool) {
 	for _, a := range attrs {
-		name, value, ok := filterAttr(a)
+		if isNamespaceDecl(a) {
+			continue // xmlns declarations are re-emitted canonically, not "removed"
+		}
+
+		name, value, ok := s.cfg.policy.keepAttr(attr{space: a.Name.Space, local: a.Name.Local, value: a.Value})
 		if !ok {
-			if !isNamespaceDecl(a) { // xmlns declarations are re-emitted canonically, not "removed"
-				removed[nameLabel(a.Name)] = true
-			}
+			removed[nameLabel(a.Name)] = true
 			continue
 		}
 		out.WriteByte(' ')
@@ -251,121 +262,11 @@ func writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed map[string]bool) {
 	}
 }
 
-// filterAttr decides whether an attribute survives. It returns the output name
-// (with a canonical prefix where relevant) and the value, or ok=false to drop.
-func filterAttr(a xml.Attr) (name, value string, ok bool) {
-	if isNamespaceDecl(a) {
-		return "", "", false // xmlns / xmlns:* handled canonically on the root
-	}
-	local := a.Name.Local
-	ns := a.Name.Space
-
-	switch ns {
-	case nsXLink:
-		if local == "href" {
-			if h, ok := safeLocalRef(a.Value); ok {
-				return "xlink:href", h, true
-			}
-		}
-		return "", "", false
-	case nsXML:
-		if local == "lang" || local == "space" {
-			return "xml:" + local, a.Value, true
-		}
-		return "", "", false
-	case "", nsSVG:
-		return filterPlainAttr(local, a.Value)
-	default:
-		return "", "", false // foreign namespace
-	}
-}
-
-// filterPlainAttr handles attributes in the SVG (or empty) namespace.
-func filterPlainAttr(local, value string) (name, out string, ok bool) {
-	l := strings.ToLower(local)
-	switch {
-	case l == "href":
-		if h, ok := safeLocalRef(value); ok {
-			return "href", h, true
-		}
-		return "", "", false
-	case strings.HasPrefix(l, "on"): // event handlers: onload, onclick, ...
-		return "", "", false
-	case local == "style": // inline CSS can carry url()/expressions; dropped
-		return "", "", false
-	case strings.HasPrefix(l, "aria-"):
-		if safeValue(value) {
-			return local, value, true
-		}
-		return "", "", false
-	case globalAttrs[local]:
-		if safeValue(value) {
-			return local, value, true
-		}
-		return "", "", false
-	default:
-		return "", "", false
-	}
-}
-
-// safeLocalRef accepts only a local fragment reference ("#id"); everything else
-// (http(s):, //, data:, javascript:, relative paths, ...) is rejected so a
-// sanitised SVG never dereferences an external resource.
-func safeLocalRef(v string) (string, bool) {
-	h := strings.TrimSpace(v)
-	if h == "" || !strings.HasPrefix(h, "#") {
-		return "", false
-	}
-	if strings.ContainsAny(h, " \t\r\n") {
-		return "", false
-	}
-	return h, true
-}
-
-// safeValue rejects attribute values that would reach off-origin or execute:
-// a javascript: scheme, or a url(...) funciri whose target is not a local "#id".
-func safeValue(v string) bool {
-	lv := strings.ToLower(v)
-	if strings.Contains(lv, "javascript:") {
-		return false
-	}
-	if strings.Contains(lv, "url(") && hasNonLocalURL(lv) {
-		return false
-	}
-	return true
-}
-
-// hasNonLocalURL scans an already-lower-cased value for url(...) targets that
-// are not local "#id" fragment references.
-func hasNonLocalURL(lower string) bool {
-	s := lower
-	for {
-		i := strings.Index(s, "url(")
-		if i < 0 {
-			return false
-		}
-		rest := s[i+len("url("):]
-		j := strings.IndexByte(rest, ')')
-		if j < 0 {
-			return true // malformed url( — treat as unsafe
-		}
-		arg := strings.TrimSpace(rest[:j])
-		arg = strings.Trim(arg, `"'`)
-		arg = strings.TrimSpace(arg)
-		if !strings.HasPrefix(arg, "#") {
-			return true
-		}
-		s = rest[j+1:]
-	}
-}
-
 // isNamespaceDecl reports whether an attribute is an xmlns / xmlns:prefix
 // declaration (which we re-emit canonically on the root rather than copy).
 func isNamespaceDecl(a xml.Attr) bool {
 	return a.Name.Local == "xmlns" || a.Name.Space == "xmlns"
 }
-
-func isSVGNS(ns string) bool { return ns == nsSVG || ns == "" }
 
 // nameLabel renders an xml.Name for the removal report.
 func nameLabel(n xml.Name) string {
