@@ -125,6 +125,20 @@ func TestSanitise_Transform(t *testing.T) {
 			wantRemovedAttr: []string{"filter"},
 		},
 		{
+			name:            "a url() spelled with CSS escapes is stripped",
+			in:              svgOpen + `<rect width="1" height="1" mask="\75rl(https://evil.example/x#m)"/></svg>`,
+			wantOmits:       []string{"evil.example"},
+			wantContains:    []string{"<rect"},
+			wantRemovedAttr: []string{"mask"},
+		},
+		{
+			name:            "image-set() is stripped",
+			in:              svgOpen + `<rect width="1" height="1" mask="-webkit-image-set('https://evil.example/x.png' 1x)"/></svg>`,
+			wantOmits:       []string{"evil.example"},
+			wantContains:    []string{"<rect"},
+			wantRemovedAttr: []string{"mask"},
+		},
+		{
 			name:         "local url() in presentation attr is kept",
 			in:           svgOpen + `<rect width="1" height="1" fill="url(#grad)"/></svg>`,
 			wantContains: []string{`fill="url(#grad)"`},

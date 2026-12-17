@@ -82,6 +82,7 @@ func TestAnimatedDropsUnsafeAnimation(t *testing.T) {
 		{name: "no target", animation: `<animate to="0" dur="1s"/>`},
 		{name: "url in a value", animation: `<set attributeName="fill" to="url(#g)"/>`},
 		{name: "upper-case url", animation: `<set attributeName="fill" to="URL(https://evil.example/p)"/>`},
+		{name: "url spelled with CSS escapes", animation: `<set attributeName="fill" to="u\72l(https\3a//evil.example/p)"/>`},
 		{name: "javascript in values", animation: `<animate attributeName="opacity" values="0;JavaScript;1" dur="1s"/>`},
 		{name: "a colon in a value", animation: `<animate attributeName="x" from="0" to="1:2" dur="1s"/>`},
 		{name: "an href on the animation", animation: `<animate href="#target" attributeName="opacity" to="0" dur="1s"/>`},
