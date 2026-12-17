@@ -177,7 +177,7 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				depth = 1
 				out.WriteString("<svg")
 				out.WriteString(` xmlns="` + nsSVG + `" xmlns:xlink="` + nsXLink + `"`)
-				writeAttrs(&out, s.cfg.policy.decide(documentAttrs(t.Attr)), removed)
+				writeAttrs(&out, s.cfg.policy.decide(local, documentAttrs(t.Attr)), removed)
 				out.WriteByte('>')
 				continue
 			}
@@ -193,7 +193,7 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 			}
 			decided := decision{drop: true}
 			if s.cfg.policy.keepsElement(ns, local) {
-				decided = s.cfg.policy.decide(documentAttrs(t.Attr))
+				decided = s.cfg.policy.decide(local, documentAttrs(t.Attr))
 			}
 
 			if decided.drop {

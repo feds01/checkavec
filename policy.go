@@ -8,19 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"sync"
 )
 
-// allowlistJSON is the allowlist Strict reads. Another sanitiser, such as a
-// DOMPurify config, can read the same file to apply the same lists.
+// allowlistJSON holds the allowlist and the animation rules, which Animated reads
+// and Strict reads without the animation. Another sanitiser, such as a DOMPurify
+// config, can read the same file to apply the same rules.
 //
 //go:embed allowlist.json
 var allowlistJSON []byte
 
-// Policy is an allowlist: the SVG elements that survive, and the attributes they
-// may keep. A Policy is read-only, so goroutines can share one.
+// Policy is an allowlist: the SVG elements that survive, the attributes they may
+// keep, and, if the policy allows animation, the rules an animation must pass. A
+// Policy is read-only, so goroutines can share one.
 //
 // A few rules hold under every policy, as they are what makes the output safe:
 // event handlers and style are always dropped, href and xlink:href survive only
@@ -30,6 +33,7 @@ type Policy struct {
 	spec       policySpec
 	elements   map[string]bool
 	attributes map[string]bool
+	animation  *animation
 
 	// elementCase maps a lower-cased element name to the policy's, for names the
 	// HTML parser has no camelCase for.
@@ -38,20 +42,29 @@ type Policy struct {
 
 // policySpec is a policy's JSON form. Names are in SVG's own case, as in "viewBox".
 type policySpec struct {
-	Elements   []string `json:"elements"`
-	Attributes []string `json:"attributes"`
+	Elements   []string       `json:"elements"`
+	Attributes []string       `json:"attributes"`
+	Animation  *animationSpec `json:"animation,omitempty"`
 }
 
 // neverElements can't be allowed by any policy: each runs script or embeds HTML.
 var neverElements = []string{"script", "foreignObject", "iframe", "handler", "listener"}
 
-var strict = sync.OnceValue(func() *Policy {
-	policy, err := ParsePolicy(allowlistJSON)
+var embedded = sync.OnceValues(func() (strict, animated *Policy) {
+	animated, err := ParsePolicy(allowlistJSON)
 	if err != nil {
 		panic(fmt.Sprintf("checkavec: the embedded allowlist is invalid: %v", err))
 	}
 
-	return policy
+	spec := animated.spec
+	spec.Animation = nil
+
+	strict, err = spec.compile()
+	if err != nil {
+		panic(fmt.Sprintf("checkavec: the embedded allowlist is invalid: %v", err))
+	}
+
+	return strict, animated
 })
 
 // Strict returns the default policy, for SVG files: shapes, paths, text,
@@ -60,12 +73,25 @@ var strict = sync.OnceValue(func() *Policy {
 // switch, which can embed HTML; a, image and feImage, which navigate or load;
 // SMIL animation, which can animate an attribute to a URL; and metadata.
 func Strict() *Policy {
-	return strict()
+	strict, _ := embedded()
+
+	return strict
 }
 
-// ParsePolicy builds a policy from its JSON form, {"elements": [...],
-// "attributes": [...]}. It refuses a policy that lists a name a fixed rule
-// decides, such as "onload", "href" or "script".
+// Animated returns Strict with SMIL animation of presentation: animate and set
+// may animate opacity, position, size, colour, stroke, visibility and display,
+// and animateTransform may animate transform. An animation that names another
+// attribute, has an href, or holds a value with a colon, "javascript" or
+// "url(" is dropped whole. animateMotion and mpath stay out.
+func Animated() *Policy {
+	_, animated := embedded()
+
+	return animated
+}
+
+// ParsePolicy builds a policy from its JSON form, as in allowlist.json. It
+// refuses a policy that lists a name a fixed rule decides, such as "onload",
+// "href" or "script".
 func ParsePolicy(data []byte) (*Policy, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -75,6 +101,10 @@ func ParsePolicy(data []byte) (*Policy, error) {
 		return nil, fmt.Errorf("checkavec: policy: %w", err)
 	}
 
+	return spec.compile()
+}
+
+func (spec policySpec) compile() (*Policy, error) {
 	if err := spec.validate(); err != nil {
 		return nil, fmt.Errorf("checkavec: policy: %w", err)
 	}
@@ -84,17 +114,27 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	slices.Sort(spec.Attributes)
 	spec.Attributes = slices.Compact(spec.Attributes)
 
-	elementCase := make(map[string]string, len(spec.Elements))
-	for _, element := range spec.Elements {
-		elementCase[strings.ToLower(element)] = element
-	}
-
-	return &Policy{
+	policy := &Policy{
 		spec:        spec,
 		elements:    setOf(spec.Elements),
 		attributes:  setOf(spec.Attributes),
-		elementCase: elementCase,
-	}, nil
+		elementCase: map[string]string{},
+	}
+
+	if spec.Animation != nil {
+		compiled, err := compileAnimation(spec.Animation)
+		if err != nil {
+			return nil, fmt.Errorf("checkavec: policy: %w", err)
+		}
+
+		policy.animation = compiled
+	}
+
+	for element := range policy.elementNames() {
+		policy.elementCase[strings.ToLower(element)] = element
+	}
+
+	return policy, nil
 }
 
 // MarshalJSON writes the policy in the form ParsePolicy reads, with sorted names.
@@ -112,6 +152,10 @@ func (spec policySpec) validate() error {
 	for _, element := range spec.Elements {
 		if slices.Contains(neverElements, element) {
 			problems = append(problems, fmt.Errorf("element %q is never allowed", element))
+		}
+
+		if spec.Animation != nil && spec.Animation.Targets[element] != nil {
+			problems = append(problems, fmt.Errorf("element %q is in both elements and animation", element))
 		}
 	}
 
@@ -131,9 +175,35 @@ func decidedByFixedRule(name string) bool {
 	return lower == "href" || lower == "style" || strings.HasPrefix(lower, "on") || strings.Contains(lower, ":")
 }
 
-// keepsElement reports whether an element survives.
+// elementNames yields every element the policy keeps, animation included.
+func (p *Policy) elementNames() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, element := range p.spec.Elements {
+			if !yield(element) {
+				return
+			}
+		}
+
+		if p.animation == nil {
+			return
+		}
+
+		for element := range p.animation.targets {
+			if !yield(element) {
+				return
+			}
+		}
+	}
+}
+
+// keepsElement reports whether an element may survive. An animation can still
+// be dropped by decide.
 func (p *Policy) keepsElement(space, local string) bool {
-	return isSVGNS(space) && p.elements[local]
+	if !isSVGNS(space) {
+		return false
+	}
+
+	return p.elements[local] || p.animation != nil && p.animation.targets[local] != nil
 }
 
 // decision is what a policy makes of one element's attributes.
@@ -151,7 +221,11 @@ type keptAttr struct {
 
 // decide decides an element's attributes. A repeated name keeps its first value,
 // as browsers do.
-func (p *Policy) decide(attrs []attr) decision {
+func (p *Policy) decide(element string, attrs []attr) decision {
+	if p.animation != nil && p.animation.targets[element] != nil {
+		return p.animation.decide(element, attrs)
+	}
+
 	var result decision
 
 	seen := map[string]bool{}

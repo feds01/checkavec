@@ -70,12 +70,39 @@ Some rules hold under every policy, and `ParsePolicy` refuses a policy that
 lists their names: event handlers and `style` are always dropped, references
 survive only as a local `#id`, and `script` and `foreignObject` are never kept.
 
+## Animation
+
+`Animated` is `Strict` with SMIL animation of presentation: `<animate>` and
+`<set>` may animate opacity, position, size, colour, stroke, `visibility` and
+`display`, and `<animateTransform>` may animate `transform`.
+
+```go
+clean, result, err := checkavec.SanitiseInline(markup, checkavec.WithPolicy(checkavec.Animated()))
+```
+
+SMIL is out of `Strict` because an animation can change an attribute while the
+page runs: `<set attributeName="href" to="javascript:...">` turns a link into
+script. Under `Animated`, an animation is kept exactly as written or dropped
+whole. It is dropped when
+
+- `attributeName` is not one of its targets, compared exactly: no trimming, no
+  change of case;
+- it has an `href` or `xlink:href`, so it can only animate its parent;
+- `from`, `to`, `by` or `values` holds a colon, `javascript` or `url(`, so no
+  URL scheme and no paint server can get in;
+- a timing attribute (`dur`, `begin`, `keyTimes`, ...) doesn't match its pattern.
+
+Any other attribute, such as the `attributeType` that export tools add, is
+dropped on its own. `<animateMotion>` and `<mpath>` stay out. The rules are in
+the `animation` block of [allowlist.json](allowlist.json).
+
 ## What Strict removes
 
 - `<script>` and every `on*` event handler
 - `<foreignObject>` and `<switch>`, which embed HTML
 - `<style>` and the `style` attribute
-- SMIL animation (`<animate>`, `<set>`, `<animateTransform>`, `<animateMotion>`)
+- SMIL animation (`<animate>`, `<set>`, `<animateTransform>`, `<animateMotion>`);
+  `Animated` keeps some
 - `<image>`, `<feImage>` and `<a>`
 - `<metadata>`, comments, DOCTYPE and processing instructions
 - elements and attributes in unknown namespaces

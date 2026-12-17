@@ -15,7 +15,18 @@ func TestAllowlistIsCanonical(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, names := range map[string][]string{"elements": spec.Elements, "attributes": spec.Attributes} {
+	lists := map[string][]string{
+		"elements":                    spec.Elements,
+		"attributes":                  spec.Attributes,
+		"animation.values.attributes": spec.Animation.Values.Attributes,
+		"animation.values.forbidden":  spec.Animation.Values.Forbidden,
+		"animation.attributes":        spec.Animation.Attributes,
+	}
+	for element, targets := range spec.Animation.Targets {
+		lists["animation.targets."+element] = targets
+	}
+
+	for name, names := range lists {
 		if !slices.IsSorted(names) || len(slices.Compact(slices.Clone(names))) != len(names) {
 			t.Errorf("allowlist.json %s must be sorted and unique", name)
 		}
@@ -36,6 +47,24 @@ func TestPolicyRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(parsed.spec, Strict().spec) {
 		t.Errorf("round trip changed the policy:\n got %+v\nwant %+v", parsed.spec, Strict().spec)
 	}
+
+	data, err = json.Marshal(Animated())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err = ParsePolicy(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(parsed.spec, Animated().spec) {
+		t.Errorf("round trip changed the animated policy")
+	}
+
+	if Strict().spec.Animation != nil || Strict().animation != nil {
+		t.Errorf("Strict must not allow animation")
+	}
 }
 
 func TestParsePolicyRefuses(t *testing.T) {
@@ -53,6 +82,13 @@ func TestParsePolicyRefuses(t *testing.T) {
 		{name: "prefixed", json: `{"elements": ["svg"], "attributes": ["xlink:href"]}`, want: `"xlink:href" is decided by a fixed rule`},
 		{name: "unknown field", json: `{"elements": ["svg"], "attributes": [], "extra": true}`, want: `unknown field "extra"`},
 		{name: "not json", json: `elements`, want: `invalid character`},
+		{name: "animating href", json: animationPolicy(`{"set": ["href"]}`, `{}`), want: `set may not animate "href"`},
+		{name: "animating xlink:href", json: animationPolicy(`{"set": ["xlink:href"]}`, `{}`), want: `set may not animate "xlink:href"`},
+		{name: "animating a handler", json: animationPolicy(`{"set": ["onclick"]}`, `{}`), want: `set may not animate "onclick"`},
+		{name: "animating style", json: animationPolicy(`{"set": ["style"]}`, `{}`), want: `set may not animate "style"`},
+		{name: "unanchored timing", json: animationPolicy(`{"set": ["x"]}`, `{"dur": "[0-9]+s"}`), want: `must be anchored`},
+		{name: "bad timing pattern", json: animationPolicy(`{"set": ["x"]}`, `{"dur": "^([0-9]$"}`), want: `timing pattern for "dur"`},
+		{name: "element twice", json: `{"elements": ["svg", "set"], "attributes": [], "animation": {"targets": {"set": ["x"]}}}`, want: `"set" is in both`},
 	}
 
 	for _, tc := range tests {
@@ -121,4 +157,9 @@ func ExampleWithPolicy() {
 	// Output:
 	// <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><circle r="4" fill="red"></circle></svg>
 	// [rect]
+}
+
+func animationPolicy(targets, timing string) string {
+	return `{"elements": ["svg"], "attributes": [], "animation": {"targets": ` + targets +
+		`, "values": {"attributes": ["to"], "forbidden": [":"]}, "timing": ` + timing + `, "attributes": []}}`
 }
