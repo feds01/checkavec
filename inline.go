@@ -57,7 +57,7 @@ func (s *Sanitiser) SanitiseInline(src []byte) ([]byte, *Result, error) {
 	}
 
 	removed := newRemovals()
-	s.cleanInlineAttrs(root, removed)
+	s.cleanInlineElement(root, removed)
 	root.Attr = append([]html.Attribute{
 		{Key: "xmlns", Val: nsSVG},
 		{Namespace: "xmlns", Key: "xlink", Val: nsXLink},
@@ -143,14 +143,13 @@ func (s *Sanitiser) cleanInlineChildren(parent *html.Node, depth int, removed *r
 				child.Data = canonical
 			}
 
-			if !s.cfg.policy.keepsElement(inlineNamespace(child.Namespace), child.Data) {
+			if !s.cleanInlineElement(child, removed) {
 				removed.elements[inlineLabel(child)] = true
 				parent.RemoveChild(child)
 
 				break
 			}
 
-			s.cleanInlineAttrs(child, removed)
 			if err := s.cleanInlineChildren(child, depth+1, removed); err != nil {
 				return err
 			}
@@ -166,34 +165,36 @@ func (s *Sanitiser) cleanInlineChildren(parent *html.Node, depth int, removed *r
 	return nil
 }
 
-// cleanInlineAttrs keeps the attributes the policy allows. A repeated name keeps
-// its first value, as browsers do.
-func (s *Sanitiser) cleanInlineAttrs(node *html.Node, removed *removals) {
-	kept := node.Attr[:0]
-	seen := map[string]bool{}
-
-	for _, a := range node.Attr {
-		space := inlineAttrNamespace(a)
-		if space == nsXMLNS {
-			continue // re-declared on the root
-		}
-
-		label := nameLabel(space, a.Key)
-		name, value, ok := s.cfg.policy.keepAttr(attr{space: space, local: a.Key, value: a.Val})
-		if !ok {
-			removed.attributes[label] = true
-			continue
-		}
-
-		if seen[name] {
-			continue
-		}
-
-		seen[name] = true
-		kept = append(kept, renderedAttr(name, value))
+// cleanInlineElement keeps the attributes the policy allows on node, or reports
+// false when node must go.
+func (s *Sanitiser) cleanInlineElement(node *html.Node, removed *removals) bool {
+	if !s.cfg.policy.keepsElement(inlineNamespace(node.Namespace), node.Data) {
+		return false
 	}
 
-	node.Attr = kept
+	attrs := make([]attr, 0, len(node.Attr))
+	for _, a := range node.Attr {
+		space := inlineAttrNamespace(a)
+		if space != nsXMLNS { // re-declared on the root
+			attrs = append(attrs, attr{space: space, local: a.Key, value: a.Val})
+		}
+	}
+
+	decided := s.cfg.policy.decide(attrs)
+	if decided.drop {
+		return false
+	}
+
+	for _, label := range decided.removed {
+		removed.attributes[label] = true
+	}
+
+	node.Attr = node.Attr[:0]
+	for _, kept := range decided.keep {
+		node.Attr = append(node.Attr, renderedAttr(kept.name, kept.value))
+	}
+
+	return true
 }
 
 // inlineNamespace turns the HTML parser's element namespace into its URI.

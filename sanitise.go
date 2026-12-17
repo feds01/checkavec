@@ -177,7 +177,7 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				depth = 1
 				out.WriteString("<svg")
 				out.WriteString(` xmlns="` + nsSVG + `" xmlns:xlink="` + nsXLink + `"`)
-				s.writeAttrs(&out, t.Attr, removed)
+				writeAttrs(&out, s.cfg.policy.decide(documentAttrs(t.Attr)), removed)
 				out.WriteByte('>')
 				continue
 			}
@@ -191,14 +191,19 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 			if depth+1 > s.cfg.maxDepth {
 				return nil, nil, fmt.Errorf("checkavec: nesting exceeds limit of %d", s.cfg.maxDepth)
 			}
-			if !s.cfg.policy.keepsElement(ns, local) {
+			decided := decision{drop: true}
+			if s.cfg.policy.keepsElement(ns, local) {
+				decided = s.cfg.policy.decide(documentAttrs(t.Attr))
+			}
+
+			if decided.drop {
 				removed.elements[nameLabel(t.Name.Space, t.Name.Local)] = true
 				skipDepth = 1
 				continue
 			}
 			out.WriteByte('<')
 			out.WriteString(local)
-			s.writeAttrs(&out, t.Attr, removed)
+			writeAttrs(&out, decided, removed)
 			out.WriteByte('>')
 			depth++
 
@@ -238,25 +243,35 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 	return out.Bytes(), removed.result(), nil
 }
 
-// writeAttrs writes the allowlisted, value-validated attributes of an element,
-// recording any it drops in removed.
-func (s *Sanitiser) writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed *removals) {
-	for _, a := range attrs {
-		if isNamespaceDecl(a) {
-			continue // xmlns declarations are re-emitted canonically, not "removed"
-		}
+// writeAttrs writes the attributes a policy kept, and reports those it removed.
+func writeAttrs(out *bytes.Buffer, decided decision, removed *removals) {
+	for _, label := range decided.removed {
+		removed.attributes[label] = true
+	}
 
-		name, value, ok := s.cfg.policy.keepAttr(attr{space: a.Name.Space, local: a.Name.Local, value: a.Value})
-		if !ok {
-			removed.attributes[nameLabel(a.Name.Space, a.Name.Local)] = true
-			continue
-		}
+	for _, kept := range decided.keep {
 		out.WriteByte(' ')
-		out.WriteString(name)
+		out.WriteString(kept.name)
 		out.WriteString(`="`)
-		_ = xml.EscapeText(out, []byte(value))
+		_ = xml.EscapeText(out, []byte(kept.value))
 		out.WriteByte('"')
 	}
+}
+
+// documentAttrs turns the XML decoder's attributes into the policy's, leaving out
+// namespace declarations, which the output declares itself.
+func documentAttrs(attrs []xml.Attr) []attr {
+	converted := make([]attr, 0, len(attrs))
+
+	for _, a := range attrs {
+		if isNamespaceDecl(a) {
+			continue
+		}
+
+		converted = append(converted, attr{space: a.Name.Space, local: a.Name.Local, value: a.Value})
+	}
+
+	return converted
 }
 
 // isNamespaceDecl reports whether an attribute is an xmlns / xmlns:prefix

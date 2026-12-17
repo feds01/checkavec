@@ -116,8 +116,7 @@ func (spec policySpec) validate() error {
 	}
 
 	for _, attribute := range spec.Attributes {
-		lower := strings.ToLower(attribute)
-		if lower == "href" || lower == "style" || strings.HasPrefix(lower, "on") || strings.Contains(lower, ":") {
+		if decidedByFixedRule(attribute) {
 			problems = append(problems, fmt.Errorf("attribute %q is decided by a fixed rule", attribute))
 		}
 	}
@@ -125,9 +124,53 @@ func (spec policySpec) validate() error {
 	return errors.Join(problems...)
 }
 
+// decidedByFixedRule reports whether every policy decides name the same way.
+func decidedByFixedRule(name string) bool {
+	lower := strings.ToLower(name)
+
+	return lower == "href" || lower == "style" || strings.HasPrefix(lower, "on") || strings.Contains(lower, ":")
+}
+
 // keepsElement reports whether an element survives.
 func (p *Policy) keepsElement(space, local string) bool {
 	return isSVGNS(space) && p.elements[local]
+}
+
+// decision is what a policy makes of one element's attributes.
+type decision struct {
+	keep    []keptAttr
+	removed []string // labels for the report
+	drop    bool     // drop the element and its subtree
+}
+
+// keptAttr is an attribute to write, its name with its canonical prefix.
+type keptAttr struct {
+	name  string
+	value string
+}
+
+// decide decides an element's attributes. A repeated name keeps its first value,
+// as browsers do.
+func (p *Policy) decide(attrs []attr) decision {
+	var result decision
+
+	seen := map[string]bool{}
+
+	for _, a := range attrs {
+		name, value, ok := p.keepAttr(a)
+		if !ok {
+			result.removed = append(result.removed, nameLabel(a.space, a.local))
+
+			continue
+		}
+
+		if !seen[name] {
+			seen[name] = true
+			result.keep = append(result.keep, keptAttr{name: name, value: value})
+		}
+	}
+
+	return result
 }
 
 // attr is an attribute as a policy sees it, whichever parser read it: space is
