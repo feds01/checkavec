@@ -127,6 +127,14 @@ go run github.com/feds01/checkavec/cmd/checkavec -report icon.svg # and print wh
 go run github.com/feds01/checkavec/cmd/checkavec -inline icon.svg # as markup for an HTML page
 ```
 
+## Testing
+
+`just test` runs the tests. `just fuzz FuzzSanitiseInline 5m` fuzzes the inline
+sanitiser: the output must read back through the HTML parser as the same tree,
+hold only SVG elements with safe attributes, be well-formed XML, and come out of
+a second pass unchanged. `FuzzSanitise` holds the file sanitiser to the same,
+through the XML parser. CI fuzzes both on every pull request.
+
 ## Licence
 
 Apache-2.0, as the code it is forked from.
