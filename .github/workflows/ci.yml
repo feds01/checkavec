@@ -78,6 +78,8 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Fuzz the document sanitiser
         run: just fuzz FuzzSanitise 1m
+      - name: Fuzz the inline sanitiser
+        run: just fuzz FuzzSanitiseInline 2m
       # The input that failed, to commit as a test case.
       - name: Keep the failing input
         if: failure()
