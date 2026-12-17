@@ -199,5 +199,85 @@
     "y1",
     "y2",
     "yChannelSelector"
-  ]
+  ],
+  "animation": {
+    "targets": {
+      "animate": [
+        "cx",
+        "cy",
+        "display",
+        "fill",
+        "fill-opacity",
+        "height",
+        "opacity",
+        "r",
+        "rx",
+        "ry",
+        "stroke",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "stroke-opacity",
+        "stroke-width",
+        "visibility",
+        "width",
+        "x",
+        "y"
+      ],
+      "animateTransform": [
+        "transform"
+      ],
+      "set": [
+        "cx",
+        "cy",
+        "display",
+        "fill",
+        "fill-opacity",
+        "height",
+        "opacity",
+        "r",
+        "rx",
+        "ry",
+        "stroke",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "stroke-opacity",
+        "stroke-width",
+        "visibility",
+        "width",
+        "x",
+        "y"
+      ]
+    },
+    "values": {
+      "attributes": [
+        "by",
+        "from",
+        "to",
+        "values"
+      ],
+      "forbidden": [
+        ":",
+        "javascript",
+        "url("
+      ]
+    },
+    "timing": {
+      "accumulate": "^(?:none|sum)$",
+      "additive": "^(?:replace|sum)$",
+      "begin": "^[A-Za-z0-9_.:;+ -]+$",
+      "calcMode": "^(?:discrete|linear|paced|spline)$",
+      "dur": "^(?:indefinite|media|[0-9:.]+(?:h|min|s|ms)?)$",
+      "end": "^[A-Za-z0-9_.:;+ -]+$",
+      "fill": "^(?:freeze|remove)$",
+      "keySplines": "^[0-9., ;\\t\\n\\r]+$",
+      "keyTimes": "^[0-9. ;\\t\\n\\r]+$",
+      "repeatCount": "^(?:indefinite|[0-9.]+)$",
+      "repeatDur": "^(?:indefinite|[0-9:.]+(?:h|min|s|ms)?)$",
+      "restart": "^(?:always|whenNotActive|never)$",
+      "type": "^(?:translate|scale|rotate|skewX|skewY)$"
+    },
+    "attributes": [
+      "id"
+    ]
+  }
 }

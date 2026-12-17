@@ -180,7 +180,7 @@ func (s *Sanitiser) cleanInlineElement(node *html.Node, removed *removals) bool 
 		}
 	}
 
-	decided := s.cfg.policy.decide(attrs)
+	decided := s.cfg.policy.decide(node.Data, attrs)
 	if decided.drop {
 		return false
 	}
