@@ -35,6 +35,7 @@ const (
 	nsSVG   = "http://www.w3.org/2000/svg"
 	nsXLink = "http://www.w3.org/1999/xlink"
 	nsXML   = "http://www.w3.org/XML/1998/namespace"
+	nsXMLNS = "http://www.w3.org/2000/xmlns/"
 )
 
 // Defaults for the resource limits (guard against oversized / deeply-nested
@@ -143,8 +144,7 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 	var out bytes.Buffer
 	out.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 
-	removedEl := map[string]bool{}
-	removedAttr := map[string]bool{}
+	removed := newRemovals()
 
 	depth := 0     // nesting of emitted (kept) elements; 1 at the root
 	skipDepth := 0 // >0 while inside a dropped subtree
@@ -177,7 +177,7 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				depth = 1
 				out.WriteString("<svg")
 				out.WriteString(` xmlns="` + nsSVG + `" xmlns:xlink="` + nsXLink + `"`)
-				s.writeAttrs(&out, t.Attr, removedAttr)
+				s.writeAttrs(&out, t.Attr, removed)
 				out.WriteByte('>')
 				continue
 			}
@@ -192,13 +192,13 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				return nil, nil, fmt.Errorf("checkavec: nesting exceeds limit of %d", s.cfg.maxDepth)
 			}
 			if !s.cfg.policy.keepsElement(ns, local) {
-				removedEl[nameLabel(t.Name)] = true
+				removed.elements[nameLabel(t.Name.Space, t.Name.Local)] = true
 				skipDepth = 1
 				continue
 			}
 			out.WriteByte('<')
 			out.WriteString(local)
-			s.writeAttrs(&out, t.Attr, removedAttr)
+			s.writeAttrs(&out, t.Attr, removed)
 			out.WriteByte('>')
 			depth++
 
@@ -235,15 +235,12 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 		return nil, nil, errors.New("checkavec: no <svg> root element found")
 	}
 
-	return out.Bytes(), &Result{
-		RemovedElements:   sortedKeys(removedEl),
-		RemovedAttributes: sortedKeys(removedAttr),
-	}, nil
+	return out.Bytes(), removed.result(), nil
 }
 
 // writeAttrs writes the allowlisted, value-validated attributes of an element,
 // recording any it drops in removed.
-func (s *Sanitiser) writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed map[string]bool) {
+func (s *Sanitiser) writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed *removals) {
 	for _, a := range attrs {
 		if isNamespaceDecl(a) {
 			continue // xmlns declarations are re-emitted canonically, not "removed"
@@ -251,7 +248,7 @@ func (s *Sanitiser) writeAttrs(out *bytes.Buffer, attrs []xml.Attr, removed map[
 
 		name, value, ok := s.cfg.policy.keepAttr(attr{space: a.Name.Space, local: a.Name.Local, value: a.Value})
 		if !ok {
-			removed[nameLabel(a.Name)] = true
+			removed.attributes[nameLabel(a.Name.Space, a.Name.Local)] = true
 			continue
 		}
 		out.WriteByte(' ')
@@ -268,17 +265,34 @@ func isNamespaceDecl(a xml.Attr) bool {
 	return a.Name.Local == "xmlns" || a.Name.Space == "xmlns"
 }
 
-// nameLabel renders an xml.Name for the removal report.
-func nameLabel(n xml.Name) string {
-	switch n.Space {
+// nameLabel renders a name, by its namespace URI, for the removal report.
+func nameLabel(space, local string) string {
+	switch space {
 	case "", nsSVG:
-		return n.Local
+		return local
 	case nsXLink:
-		return "xlink:" + n.Local
+		return "xlink:" + local
 	case nsXML:
-		return "xml:" + n.Local
+		return "xml:" + local
 	default:
-		return "{" + n.Space + "}" + n.Local
+		return "{" + space + "}" + local
+	}
+}
+
+// removals collects the names a sanitiser dropped, for its Result.
+type removals struct {
+	elements   map[string]bool
+	attributes map[string]bool
+}
+
+func newRemovals() *removals {
+	return &removals{elements: map[string]bool{}, attributes: map[string]bool{}}
+}
+
+func (r *removals) result() *Result {
+	return &Result{
+		RemovedElements:   sortedKeys(r.elements),
+		RemovedAttributes: sortedKeys(r.attributes),
 	}
 }
 

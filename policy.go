@@ -30,6 +30,10 @@ type Policy struct {
 	spec       policySpec
 	elements   map[string]bool
 	attributes map[string]bool
+
+	// elementCase maps a lower-cased element name to the policy's, for names the
+	// HTML parser has no camelCase for.
+	elementCase map[string]string
 }
 
 // policySpec is a policy's JSON form. Names are in SVG's own case, as in "viewBox".
@@ -80,10 +84,16 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	slices.Sort(spec.Attributes)
 	spec.Attributes = slices.Compact(spec.Attributes)
 
+	elementCase := make(map[string]string, len(spec.Elements))
+	for _, element := range spec.Elements {
+		elementCase[strings.ToLower(element)] = element
+	}
+
 	return &Policy{
-		spec:       spec,
-		elements:   setOf(spec.Elements),
-		attributes: setOf(spec.Attributes),
+		spec:        spec,
+		elements:    setOf(spec.Elements),
+		attributes:  setOf(spec.Attributes),
+		elementCase: elementCase,
 	}, nil
 }
 
@@ -166,7 +176,7 @@ func (p *Policy) keepPlainAttr(local, value string) (name, out string, ok bool) 
 		return "", "", false
 	case strings.HasPrefix(lower, "on"), lower == "style":
 		return "", "", false
-	case strings.HasPrefix(lower, "aria-"), p.attributes[local]:
+	case isARIA(local), p.attributes[local]:
 		if safeValue(value) {
 			return local, value, true
 		}
@@ -175,6 +185,17 @@ func (p *Policy) keepPlainAttr(local, value string) (name, out string, ok bool) 
 	default:
 		return "", "", false
 	}
+}
+
+// isARIA reports whether name is an aria-* attribute. The suffix is limited to
+// letters because the HTML tokenizer lets quotes and "<" into a name.
+func isARIA(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "aria-")
+	if !ok || suffix == "" {
+		return false
+	}
+
+	return strings.Trim(suffix, "abcdefghijklmnopqrstuvwxyz") == ""
 }
 
 // safeLocalRef accepts only a local fragment reference ("#id"); everything else

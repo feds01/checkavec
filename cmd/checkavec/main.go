@@ -9,6 +9,7 @@
 //	checkavec icon.svg                 # sanitise a file to stdout
 //	cat icon.svg | checkavec           # sanitise stdin
 //	checkavec -report icon.svg         # also print what was removed to stderr
+//	checkavec -inline icon.svg         # sanitise markup a page will embed in its HTML
 //	checkavec -max-bytes 1048576 in.svg
 package main
 
@@ -23,6 +24,7 @@ import (
 
 func main() {
 	report := flag.Bool("report", false, "print removed elements/attributes to stderr")
+	inline := flag.Bool("inline", false, "parse as markup embedded in HTML, as a browser does")
 	maxBytes := flag.Int("max-bytes", 0, "maximum input size in bytes (0 = default)")
 	maxDepth := flag.Int("max-depth", 0, "maximum element nesting depth (0 = default)")
 	flag.Usage = usage
@@ -42,7 +44,12 @@ func main() {
 		opts = append(opts, checkavec.WithMaxDepth(*maxDepth))
 	}
 
-	out, res, err := checkavec.Sanitise(src, opts...)
+	sanitise := checkavec.Sanitise
+	if *inline {
+		sanitise = checkavec.SanitiseInline
+	}
+
+	out, res, err := sanitise(src, opts...)
 	if err != nil {
 		// Fail-closed: rejected input produces no output and a non-zero exit.
 		fmt.Fprintln(os.Stderr, "checkavec: rejected:", err)

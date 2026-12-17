@@ -16,7 +16,7 @@ See [NOTICE](NOTICE).
 go get github.com/feds01/checkavec
 ```
 
-Go 1.27 or later.
+Go 1.27 or later. The one dependency is golang.org/x/net, for its HTML parser.
 
 ## Use
 
@@ -33,6 +33,25 @@ if result.Removed() {
 ```
 
 `WithMaxBytes` and `WithMaxDepth` cap the input (5 MiB and 512 levels by default).
+
+## Inline SVG
+
+An SVG written into an HTML page is read by the browser's HTML parser, not an
+XML one, and the two disagree: in HTML, `<![CDATA[` is text inside SVG, `<!-->`
+ends a comment, and a `<p>` or `<img>` closes the `<svg>` it appears in. A
+sanitiser that reads the markup as XML can pass something the browser reads as
+script. `SanitiseInline` parses with
+[golang.org/x/net/html](https://pkg.go.dev/golang.org/x/net/html), which builds
+the same tree a browser builds, and decides on that tree.
+
+```go
+clean, result, err := checkavec.SanitiseInline(markup)
+```
+
+The markup must be one `<svg>` element; an XML declaration, DOCTYPE and comments
+around it are ignored. Markup that would leave the SVG while it is parsed is an
+error. The output is HTML that is also well-formed XML, with the namespaces
+declared, so it can be saved as a file as well.
 
 ## Policies
 
@@ -67,7 +86,9 @@ that uses a custom entity is rejected.
 
 ## Sanitise and isolate
 
-Sanitising is one layer. Serve untrusted SVG files as `image/svg+xml`, from
+Sanitising is one layer. Inline SVG runs in the page's origin, so a page that
+embeds it relies on the sanitiser alone unless its CSP blocks inline script.
+Serve untrusted SVG files as `image/svg+xml`, from
 another origin where you can, under a restrictive Content-Security-Policy.
 
 ## The command
@@ -76,6 +97,7 @@ another origin where you can, under a restrictive Content-Security-Policy.
 go run github.com/feds01/checkavec/cmd/checkavec icon.svg        # sanitise a file to stdout
 cat icon.svg | go run github.com/feds01/checkavec/cmd/checkavec  # or stdin
 go run github.com/feds01/checkavec/cmd/checkavec -report icon.svg # and print what was removed
+go run github.com/feds01/checkavec/cmd/checkavec -inline icon.svg # as markup for an HTML page
 ```
 
 ## Licence
