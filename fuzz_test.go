@@ -29,6 +29,7 @@ func FuzzSanitise(f *testing.F) {
 		`<?xml-stylesheet href="https://evil.example/x.css"?>` + svgOpen + `</svg>`,
 		`<!DOCTYPE svg [ <!ENTITY x "y"> ]>` + svgOpen + `<title>&x;</title></svg>`,
 		svgOpen + `</svg><rect/>`,
+		svgOpen + `</svg><metadata/>`,
 		svgOpen + `<rect mask="\75rl(https://evil.example/#a)"/></svg>`,
 		`<div/>`,
 		``,

@@ -139,6 +139,13 @@ func TestSanitise_Transform(t *testing.T) {
 			wantRemovedAttr: []string{"mask"},
 		},
 		{
+			name:          "an element after the root that the policy drops anyway",
+			in:            svgOpen + `<rect width="1" height="1"/></svg><metadata><rect/></metadata>`,
+			wantOmits:     []string{"metadata"},
+			wantContains:  []string{`<rect width="1" height="1"></rect></svg>`},
+			wantRemovedEl: []string{"metadata"},
+		},
+		{
 			name:         "local url() in presentation attr is kept",
 			in:           svgOpen + `<rect width="1" height="1" fill="url(#grad)"/></svg>`,
 			wantContains: []string{`fill="url(#grad)"`},

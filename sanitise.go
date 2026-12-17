@@ -182,12 +182,6 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				continue
 			}
 
-			// encoding/xml reads a second root without complaint, and writing it
-			// after the first would leave the output malformed.
-			if rootDone {
-				return nil, nil, errors.New("checkavec: more than one root element")
-			}
-
 			if depth+1 > s.cfg.maxDepth {
 				return nil, nil, fmt.Errorf("checkavec: nesting exceeds limit of %d", s.cfg.maxDepth)
 			}
@@ -201,6 +195,13 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				skipDepth = 1
 				continue
 			}
+
+			// encoding/xml reads a second root without complaint, and writing it
+			// after the first would leave the output malformed.
+			if rootDone {
+				return nil, nil, errors.New("checkavec: more than one root element")
+			}
+
 			out.WriteByte('<')
 			out.WriteString(local)
 			writeAttrs(&out, decided, removed)
