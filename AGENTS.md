@@ -23,6 +23,9 @@ just run -report x.svg # build the command and run it here
   never passed through or guessed at.
 - **Only local references.** `href`, `xlink:href` and `url(...)` survive only as
   `#id`.
+- **Parse as the reader will.** A file is parsed as XML, as a browser opens it;
+  markup for an HTML page is parsed with the HTML parser, as the page reads it.
+  A decision made on another parser's tree is a bypass waiting to happen.
 - **Output is deterministic.** The same input gives the same bytes.
 
 ## Conventions
