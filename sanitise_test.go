@@ -204,6 +204,8 @@ func TestSanitise_Errors(t *testing.T) {
 		{name: "not an svg root", in: `<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>`},
 		{name: "bare non-svg root", in: `<div/>`},
 		{name: "malformed xml", in: svgOpen + `<rect></svg>`},
+		{name: "second root element", in: svgOpen + `</svg><rect width="1" height="1"/>`},
+		{name: "second svg root", in: svgOpen + `</svg>` + svgOpen + `</svg>`},
 		{
 			name: "custom internal entity (billion-laughs class) fails closed",
 			in:   `<!DOCTYPE svg [ <!ENTITY x "boom"> ]>` + svgOpen + `<title>&x;</title></svg>`,
