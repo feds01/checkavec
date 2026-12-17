@@ -118,6 +118,17 @@ func TestSanitise_Transform(t *testing.T) {
 			wantContains: []string{`xlink:href="#a"`},
 		},
 		{
+			name:         "local xlink:href is kept when nothing declares the prefix",
+			in:           `<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="#a"/></svg>`,
+			wantContains: []string{`<use xlink:href="#a">`},
+		},
+		{
+			name:            "external xlink:href is stripped when nothing declares the prefix",
+			in:              `<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="https://evil.example/x#a"/></svg>`,
+			wantOmits:       []string{"evil.example"},
+			wantRemovedAttr: []string{"xlink:href"},
+		},
+		{
 			name:            "external url() in presentation attr is stripped",
 			in:              svgOpen + `<rect width="1" height="1" filter="url(https://evil.example/x#f)"/></svg>`,
 			wantOmits:       []string{"evil.example"},

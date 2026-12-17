@@ -269,7 +269,14 @@ func documentAttrs(attrs []xml.Attr) []attr {
 			continue
 		}
 
-		converted = append(converted, attr{space: a.Name.Space, local: a.Name.Local, value: a.Value})
+		space := a.Name.Space
+		if space == "xlink" {
+			// encoding/xml leaves a prefix nothing declares as it is, and icons
+			// copied out of a page use xlink:href without declaring it.
+			space = nsXLink
+		}
+
+		converted = append(converted, attr{space: space, local: a.Name.Local, value: a.Value})
 	}
 
 	return converted
