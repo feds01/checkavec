@@ -118,11 +118,43 @@ func TestSanitise_Transform(t *testing.T) {
 			wantContains: []string{`xlink:href="#a"`},
 		},
 		{
+			name:         "local xlink:href is kept when nothing declares the prefix",
+			in:           `<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="#a"/></svg>`,
+			wantContains: []string{`<use xlink:href="#a">`},
+		},
+		{
+			name:            "external xlink:href is stripped when nothing declares the prefix",
+			in:              `<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="https://evil.example/x#a"/></svg>`,
+			wantOmits:       []string{"evil.example"},
+			wantRemovedAttr: []string{"xlink:href"},
+		},
+		{
 			name:            "external url() in presentation attr is stripped",
 			in:              svgOpen + `<rect width="1" height="1" filter="url(https://evil.example/x#f)"/></svg>`,
 			wantOmits:       []string{"evil.example"},
 			wantContains:    []string{"<rect"},
 			wantRemovedAttr: []string{"filter"},
+		},
+		{
+			name:            "a url() spelled with CSS escapes is stripped",
+			in:              svgOpen + `<rect width="1" height="1" mask="\75rl(https://evil.example/x#m)"/></svg>`,
+			wantOmits:       []string{"evil.example"},
+			wantContains:    []string{"<rect"},
+			wantRemovedAttr: []string{"mask"},
+		},
+		{
+			name:            "image-set() is stripped",
+			in:              svgOpen + `<rect width="1" height="1" mask="-webkit-image-set('https://evil.example/x.png' 1x)"/></svg>`,
+			wantOmits:       []string{"evil.example"},
+			wantContains:    []string{"<rect"},
+			wantRemovedAttr: []string{"mask"},
+		},
+		{
+			name:          "an element after the root that the policy drops anyway",
+			in:            svgOpen + `<rect width="1" height="1"/></svg><metadata><rect/></metadata>`,
+			wantOmits:     []string{"metadata"},
+			wantContains:  []string{`<rect width="1" height="1"></rect></svg>`},
+			wantRemovedEl: []string{"metadata"},
 		},
 		{
 			name:         "local url() in presentation attr is kept",

@@ -150,6 +150,10 @@ func (a *animation) decide(element string, attrs []attr) decision {
 }
 
 func (a *animation) safeValue(value string) bool {
+	if !safeValue(value) {
+		return false
+	}
+
 	lower := strings.ToLower(value)
 
 	for _, forbidden := range a.forbidden {

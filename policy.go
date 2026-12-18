@@ -27,8 +27,8 @@ var allowlistJSON []byte
 //
 // A few rules hold under every policy, as they are what makes the output safe:
 // event handlers and style are always dropped, href and xlink:href survive only
-// as a local "#id", and a value that holds javascript: or a url() that isn't a
-// local "#id" loses its attribute.
+// as a local "#id", and a value that holds javascript:, a backslash, or a CSS
+// function that could load something other than a local "#id" loses its attribute.
 type Policy struct {
 	spec       policySpec
 	elements   map[string]bool
@@ -331,12 +331,22 @@ func safeLocalRef(v string) (string, bool) {
 	return h, true
 }
 
+// loadingFunctions are the CSS functions besides url() that load what they name.
+var loadingFunctions = []string{"image-set(", "image(", "src("}
+
 // safeValue rejects attribute values that would reach off-origin or execute:
-// a javascript: scheme, or a url(...) funciri whose target is not a local "#id".
+// a javascript: scheme, a url(...) funciri whose target is not a local "#id", or
+// another function that loads. A backslash goes too, as CSS reads "\75rl(" as "url(".
 func safeValue(v string) bool {
 	lv := strings.ToLower(v)
-	if strings.Contains(lv, "javascript:") {
+	if strings.Contains(lv, "javascript:") || strings.Contains(lv, `\`) {
 		return false
+	}
+
+	for _, function := range loadingFunctions {
+		if strings.Contains(lv, function) {
+			return false
+		}
 	}
 
 	if strings.Contains(lv, "url(") && hasNonLocalURL(lv) {

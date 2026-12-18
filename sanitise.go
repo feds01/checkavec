@@ -182,12 +182,6 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				continue
 			}
 
-			// encoding/xml reads a second root without complaint, and writing it
-			// after the first would leave the output malformed.
-			if rootDone {
-				return nil, nil, errors.New("checkavec: more than one root element")
-			}
-
 			if depth+1 > s.cfg.maxDepth {
 				return nil, nil, fmt.Errorf("checkavec: nesting exceeds limit of %d", s.cfg.maxDepth)
 			}
@@ -201,6 +195,13 @@ func (s *Sanitiser) Sanitise(src []byte) ([]byte, *Result, error) {
 				skipDepth = 1
 				continue
 			}
+
+			// encoding/xml reads a second root without complaint, and writing it
+			// after the first would leave the output malformed.
+			if rootDone {
+				return nil, nil, errors.New("checkavec: more than one root element")
+			}
+
 			out.WriteByte('<')
 			out.WriteString(local)
 			writeAttrs(&out, decided, removed)
@@ -268,7 +269,14 @@ func documentAttrs(attrs []xml.Attr) []attr {
 			continue
 		}
 
-		converted = append(converted, attr{space: a.Name.Space, local: a.Name.Local, value: a.Value})
+		space := a.Name.Space
+		if space == "xlink" {
+			// encoding/xml leaves a prefix nothing declares as it is, and icons
+			// copied out of a page use xlink:href without declaring it.
+			space = nsXLink
+		}
+
+		converted = append(converted, attr{space: space, local: a.Name.Local, value: a.Value})
 	}
 
 	return converted

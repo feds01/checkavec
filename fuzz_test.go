@@ -29,6 +29,8 @@ func FuzzSanitise(f *testing.F) {
 		`<?xml-stylesheet href="https://evil.example/x.css"?>` + svgOpen + `</svg>`,
 		`<!DOCTYPE svg [ <!ENTITY x "y"> ]>` + svgOpen + `<title>&x;</title></svg>`,
 		svgOpen + `</svg><rect/>`,
+		svgOpen + `</svg><metadata/>`,
+		svgOpen + `<rect mask="\75rl(https://evil.example/#a)"/></svg>`,
 		`<div/>`,
 		``,
 	}
@@ -137,7 +139,7 @@ type element struct {
 
 // assertSafe checks what a browser would act on: only SVG elements, none of them
 // script or a way into HTML, no handlers or style, references only to a local
-// "#id", and no javascript: in a value.
+// "#id", and no javascript: or CSS escape in a value.
 func assertSafe(t *testing.T, in, out []byte, elements []element) {
 	t.Helper()
 
@@ -151,7 +153,8 @@ func assertSafe(t *testing.T, in, out []byte, elements []element) {
 			isRef := lower == "href" || strings.HasSuffix(lower, ":href")
 			unsafe := strings.HasPrefix(lower, "on") || lower == "style" ||
 				isRef && !strings.HasPrefix(a.value, "#") ||
-				strings.Contains(strings.ToLower(a.value), "javascript:")
+				strings.Contains(strings.ToLower(a.value), "javascript:") ||
+				a.space == "" && !isRef && strings.Contains(a.value, `\`)
 
 			if unsafe {
 				t.Fatalf("output holds %s=%q on %s\ninput=%q\noutput=%q", a.local, a.value, el.local, in, out)
